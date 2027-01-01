@@ -47,7 +47,12 @@ def validate(manifest):
         q = p.get("quality")
         if not isinstance(q, (int, float)) or isinstance(q, bool) or not 0 <= q <= 1:
             raise ValueError("Host-assessed quality must be in [0,1]")
-        for key in ("favorite", "theme_match", "contains_person", "person_confirmed",
+        if "theme_score" in p:
+            score = p["theme_score"]
+            if (not isinstance(score, (int, float)) or isinstance(score, bool)
+                    or not 0 <= score <= 1):
+                raise ValueError("Host-assessed theme_score must be in [0,1]")
+        for key in ("favorite", "theme_match", "story_relevant", "contains_person", "person_confirmed",
                     "person_is_subject", "authorized"):
             if key in p and type(p[key]) is not bool:
                 raise ValueError(f"{key} must be boolean when present")
@@ -88,9 +93,27 @@ def landscape(p):
 
 
 def hero_rank(p):
-    return (int(landscape(p) and p["width"] >= 1.2 * p["height"]), int(landscape(p)),
+    # The host inspects the original/thumbnail against the specified trip theme.
+    # Missing scores supply no visual evidence; never invent a semantic score.
+    return (int("theme_score" in p), p.get("theme_score", 0),
+            int(landscape(p) and p["width"] >= 1.2 * p["height"]), int(landscape(p)),
             int(p["role"] == "hero"), int(p.get("favorite", False)), p["quality"],
             p["width"] / p["height"])
+
+
+def choose_hero(photos, warnings):
+    meaningful = [p for p in photos if p.get("story_relevant") is not False]
+    pool = meaningful or photos
+    if not any("theme_score" in p for p in pool):
+        warnings.append("Core-theme visual score missing; cover is provisional. "
+                        "Inspect thumbnails against the specific theme before rendering.")
+    elif not all("theme_score" in p for p in pool):
+        warnings.append("Some candidates have no assessed theme score; "
+                        "review them visually before confirming the theme cover.")
+    hero = best(pool, hero_rank)
+    reason = ("Highest host-assessed direct theme expression; inspect cover framing"
+              if "theme_score" in hero else "Provisional cover based on supplied role and framing")
+    return hero, reason
 
 
 def best(photos, key):
@@ -119,7 +142,10 @@ def select(manifest):
                                  "No gallery access or silent replacement is attempted."]}
         if any(p.get("authorized") is False for p in photos):
             raise ValueError("An upload is marked unauthorized")
-        hero = best(photos, hero_rank)
+        hero, hero_reason = choose_hero(photos, warnings)
+        if any(p.get("story_relevant") is False for p in photos):
+            warnings.append("Some uploaded photos are marked as having no story value; "
+                            "retain them unless the user approves replacement.")
         if not landscape(hero):
             warnings.append("No confirmed scenic hero; inspect and confirm the cover.")
         if any(repeated(p, photos[:i]) for i, p in enumerate(photos)):
@@ -129,7 +155,7 @@ def select(manifest):
             warnings.append("No reliably confirmed person; do not infer identity.")
         elif sum(map(portrait, photos)) == 1:
             warnings.append("Only one reliably confirmed person photo.")
-        return {"status": "ready", "selected": [describe(hero, "Best supplied cover")] +
+        return {"status": "ready", "selected": [describe(hero, hero_reason)] +
                 [describe(p, "User supplied; retained") for p in photos if p is not hero],
                 "warnings": warnings, "requires_visual_review": True}
 
@@ -139,6 +165,8 @@ def select(manifest):
             excluded["unauthorized"] += 1
         elif p.get("theme_match") is not True:
             excluded["topic_not_confirmed"] += 1
+        elif p.get("story_relevant") is False:
+            excluded["no_story_value"] += 1
         elif p["quality"] < min_quality:
             excluded["quality_below_threshold"] += 1
         elif (p.get("contains_person", False)
@@ -154,12 +182,11 @@ def select(manifest):
                 ["No eligible candidates in the approved topic; do not broaden scope automatically."],
                 "excluded_counts": dict(excluded)}
     goal = requested or min(6, len(candidates))
-    hero = best(candidates, hero_rank)
+    hero, hero_reason = choose_hero(candidates, warnings)
     chosen = [hero]
-    reasons = ["Wide scenic cover" if landscape(hero) and hero["width"] >= 1.2 * hero["height"]
-               else "Best available cover; inspect crop"]
+    reasons = [hero_reason]
     if not (landscape(hero) and hero["width"] >= 1.2 * hero["height"]):
-        warnings.append("No eligible wide scenic cover; confirm the fallback crop.")
+        warnings.append("Theme-selected cover is not a wide scenic shot; confirm the crop.")
 
     def available():
         selected_ids = {p["asset_id"] for p in chosen}
@@ -195,7 +222,8 @@ def select(manifest):
             new_role = p["role"] not in used_roles
             different_story = "story_group" in p and p["story_group"] not in used_stories
             return (0.36 * int(p.get("favorite", False)) + p["quality"] * .35 +
-                    .30 * int(new_role) + .15 * int(different_story),
+                    .30 * int(new_role) + .15 * int(different_story) +
+                    .20 * p.get("theme_score", 0) + .15 * int(p.get("story_relevant") is True),
                     int(p.get("favorite", False)), p["quality"])
 
         p = best(eligible, value)
@@ -206,6 +234,9 @@ def select(manifest):
         else:
             reasons.append("Relevant high-quality favorite" if p.get("favorite")
                            else "Completes the same-topic story")
+    if any("story_relevant" not in p for p in chosen[1:]):
+        warnings.append("Some supporting photos lack a reviewed story-value flag; "
+                        "inspect them and avoid incidental snapshots.")
     people_count = sum(map(portrait, chosen))
     if people_count == 0:
         warnings.append("No reliably confirmed person in selected candidates; "

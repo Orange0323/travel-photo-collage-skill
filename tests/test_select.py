@@ -66,6 +66,44 @@ class TestSelector(unittest.TestCase):
             self.assertEqual(result, select(data))
             self.assertEqual(result["excluded_counts"]["unconfirmed_person_subject"], 1)
 
+    def test_core_theme_cover_wins_over_favorite_and_beauty(self):
+        photos = [
+            candidate("theme-snow", "landscape", quality=.65, theme_score=.96, story_relevant=True),
+            candidate("beautiful-generic", "hero", True, quality=.99, theme_score=.20, story_relevant=True),
+            candidate("unrelated-scenery", "hero", True, quality=1, theme_score=1, theme_match=False),
+            candidate("incidental-object", "detail", True, quality=1, theme_score=.8, story_relevant=False),
+            candidate("snow-other-angle", "landscape", theme_score=.8, story_relevant=True, story_group="snow"),
+            candidate("road", "activity", story_relevant=True, theme_score=.5, story_group="road"),
+            candidate("scenic-landmark", "landmark", True, story_relevant=True, theme_score=.6),
+            candidate("selfie", "portrait", True, contains_person=True, person_confirmed=True,
+                      theme_score=.5, story_relevant=True, story_group="person"),
+        ]
+        result = select(album(photos, count=6, topic="fictional snowy forest"))
+        self.assertEqual(result["status"], "ready")
+        ids = [x["asset_id"] for x in result["selected"]]
+        self.assertEqual(ids[0], "theme-snow")
+        self.assertIn("selfie", ids)
+        self.assertIn("snow-other-angle", ids)
+        self.assertIn("road", ids)
+        self.assertNotIn("incidental-object", ids)
+        self.assertNotIn("unrelated-scenery", ids)
+        self.assertEqual(result["excluded_counts"]["no_story_value"], 1)
+
+    def test_missing_theme_evidence_warns_and_uploads_not_discarded(self):
+        photos = [candidate(f"synthetic-{i}") for i in range(5)]
+        a = select(album(photos))
+        self.assertTrue(any("provisional" in w for w in a["warnings"]))
+        self.assertNotIn("Highest host-assessed", a["selected"][0]["reason"])
+        photos[0]["theme_score"] = .8
+        photos[0]["quality"] = .6
+        photos[1]["favorite"] = True
+        photos[1]["story_relevant"] = False
+        r = select(dict(schema_version=1, source="uploads", photos=photos))
+        self.assertEqual(r["selected"][0]["asset_id"], "synthetic-0")
+        self.assertEqual(len(r["selected"]), 5)
+        self.assertTrue(any("retain them" in w for w in r["warnings"]))
+        self.assertTrue(any("no assessed theme score" in w for w in r["warnings"]))
+
     def test_no_authorization_or_topic(self):
         photos = [candidate(str(i)) for i in range(7)]
         for kw in (dict(authorization=None), dict(authorization={"granted":False,"scope":"none"}),
@@ -99,7 +137,7 @@ class TestSelector(unittest.TestCase):
 
     def test_invalid_metadata(self):
         for kw in (dict(quality=1.1),dict(width=0),dict(favorite="yes"),
-                   dict(person_confirmed=True),dict(role="nonsense")):
+                   dict(person_confirmed=True),dict(role="nonsense"),dict(theme_score=1.2),dict(story_relevant="yes")):
             with self.assertRaises(ValueError):
                 select(album([candidate("x", **kw)]))
         with self.assertRaises(ValueError):
