@@ -131,11 +131,38 @@ class TestSelector(unittest.TestCase):
         # Without target pictures, choose only scenery/background, not a stand-in.
         safe = [x for x in data if x["asset_id"] != "known-target"]
         r = select(album(safe, subject_mode="specified", count=6))
-        self.assertEqual(r["status"], "ready")
+        self.assertEqual(r["status"], "needs_confirmation")
         refs = [p["asset_id"] for p in r["selected"]]
         self.assertIn("background-pedestrian",refs)
         self.assertFalse(any(p["confirmed_person"] for p in r["selected"]))
         self.assertTrue(any("No reliably confirmed specified subject" in w for w in r["warnings"]))
+        self.assertEqual(select(album(safe, subject_mode="specified", landscape_only=True, count=6))["status"], "ready")
+
+    def test_wide_environmental_hero_beats_detail(self):
+        data = [
+            candidate("specific-wide", "landscape", theme_score=.7, environmental_view=True),
+            candidate("beautiful-detail", "detail", theme_score=1, environmental_view=False, favorite=True),
+            candidate("landmark-closeup", "landmark", theme_score=.99, environmental_view=False),
+            candidate("unknown-wide", "landscape", theme_score=.9),
+            candidate("person", "portrait", contains_person=True, person_confirmed=True, subject_confirmed=True),
+            candidate("detail2", "detail"),
+        ]
+        r=select(album(data, subject_mode="specified", count=5))
+        self.assertEqual(r["status"],"ready")
+        self.assertEqual(r["selected"][0]["asset_id"],"specific-wide")
+        self.assertEqual(sum(p["confirmed_subject"] for p in r["selected"]),1)
+        for photo in data: photo["environmental_view"] = False
+        self.assertEqual(select(album(data, subject_mode="specified", count=5))["status"],"needs_confirmation")
+
+    def test_specified_uploads_no_person_is_provisional(self):
+        photos=[candidate(str(i)) for i in range(5)]
+        m=dict(schema_version=1,source="uploads",photos=photos,subject_mode="specified")
+        self.assertEqual(select(m)["status"],"needs_confirmation")
+        m["landscape_only"]=True
+        self.assertEqual(select(m)["status"],"ready")
+        m["landscape_only"]="yes"
+        with self.assertRaises(ValueError):
+            select(m)
 
     def test_subject_restricted_uploads_ask_instead_of_dropping(self):
         photos = [candidate(str(i)) for i in range(4)]

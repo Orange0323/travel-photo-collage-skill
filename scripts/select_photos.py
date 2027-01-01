@@ -20,6 +20,8 @@ def validate(manifest):
     subject_mode = manifest.get("subject_mode", "general")
     if subject_mode not in {"general", "specified"}:
         raise ValueError("subject_mode must be general or specified")
+    if "landscape_only" in manifest and type(manifest["landscape_only"]) is not bool:
+        raise ValueError("landscape_only must be an explicit boolean")
     if source not in {"uploads", "album"}:
         raise ValueError("Source must be uploads or album")
     if source == "album":
@@ -56,7 +58,7 @@ def validate(manifest):
                     or not 0 <= score <= 1):
                 raise ValueError("Host-assessed theme_score must be in [0,1]")
         for key in ("favorite", "theme_match", "story_relevant", "contains_person", "person_confirmed",
-                    "person_is_subject", "subject_confirmed", "authorized"):
+                    "person_is_subject", "subject_confirmed", "authorized", "environmental_view"):
             if key in p and type(p[key]) is not bool:
                 raise ValueError(f"{key} must be boolean when present")
         if source == "album" and not all(key in p for key in ("contains_person", "person_confirmed")):
@@ -79,7 +81,7 @@ def validate(manifest):
     if (not isinstance(min_quality, (int, float)) or isinstance(min_quality, bool)
             or not 0 <= min_quality <= 1):
         raise ValueError("min_quality must be in [0,1]")
-    return source, photos, count, min_quality, subject_mode
+    return source, photos, count, min_quality, subject_mode, manifest.get("landscape_only", False)
 
 
 def repeated(p, chosen):
@@ -111,6 +113,11 @@ def landscape(p):
     return p["role"] in SCENIC and not p.get("person_is_subject", p.get("contains_person", False))
 
 
+def environmental_hero(p):
+    # Wide context, not a scenic-looking close-up; orientation alone cannot prove this.
+    return landscape(p) and p.get("environmental_view") is not False
+
+
 def hero_rank(p):
     # The host inspects the original/thumbnail against the specified trip theme.
     # Missing scores supply no visual evidence; never invent a semantic score.
@@ -122,7 +129,13 @@ def hero_rank(p):
 
 def choose_hero(photos, warnings):
     meaningful = [p for p in photos if p.get("story_relevant") is not False]
-    pool = meaningful or photos
+    broad = [p for p in meaningful if environmental_hero(p)]
+    reviewed_broad = [p for p in broad if p.get("environmental_view") is True]
+    pool = reviewed_broad or broad or meaningful or photos
+    if not broad:
+        warnings.append("No suitable environmental wide view; confirm or replace the cover.")
+    elif not reviewed_broad:
+        warnings.append("Environmental cover is provisional; verify wide context visually.")
     if not any("theme_score" in p for p in pool):
         warnings.append("Core-theme visual score missing; cover is provisional. "
                         "Inspect thumbnails against the specific theme before rendering.")
@@ -149,7 +162,7 @@ def describe(p, reason):
 
 
 def select(manifest):
-    source, photos, requested, min_quality, subject_mode = validate(manifest)
+    source, photos, requested, min_quality, subject_mode, landscape_only = validate(manifest)
     warnings = []
     excluded = Counter()
     if source == "uploads":
@@ -162,6 +175,9 @@ def select(manifest):
                                  "No gallery access or silent replacement is attempted."]}
         if any(p.get("authorized") is False for p in photos):
             raise ValueError("An upload is marked unauthorized")
+        if landscape_only and any(p.get("contains_person") and p.get("person_is_subject", True) for p in photos):
+            return {"status": "needs_confirmation", "selected": [], "warnings":
+                    ["Landscape-only request conflicts with supplied person photos; confirm the set."]}
         if any(wrong_subject(p, subject_mode) for p in photos):
             return {"status": "needs_confirmation", "selected": [],
                     "warnings": ["Uploaded set contains an unconfirmed specified subject or other person "
@@ -179,7 +195,15 @@ def select(manifest):
             warnings.append("No reliably confirmed person; do not infer identity.")
         elif sum(map(portrait, photos)) == 1:
             warnings.append("Only one reliably confirmed person photo.")
-        return {"status": "ready", "selected": [describe(hero, hero_reason)] +
+        status = "ready"
+        if subject_mode == "specified" and not landscape_only and not any(
+                p.get("subject_confirmed") is True for p in photos):
+            status = "needs_confirmation"
+            warnings.append("No confirmed specified subject; ask the user to choose one or two photos, "
+                            "or explicitly choose scenery only. This is not a final selection.")
+        if not environmental_hero(hero):
+            status = "needs_confirmation"
+        return {"status": status, "selected": [describe(hero, hero_reason)] +
                 [describe(p, "User supplied; retained") for p in photos if p is not hero],
                 "warnings": warnings, "requires_visual_review": True}
 
@@ -193,6 +217,8 @@ def select(manifest):
             excluded["no_story_value"] += 1
         elif p["quality"] < min_quality:
             excluded["quality_below_threshold"] += 1
+        elif landscape_only and p.get("contains_person") and p.get("person_is_subject", True):
+            excluded["landscape_only"] += 1
         elif wrong_subject(p, subject_mode):
             excluded["specified_subject_unconfirmed"] += 1
         elif (p.get("contains_person", False)
@@ -277,6 +303,12 @@ def select(manifest):
                         "ask for a revised count or explicit additional scope.")
     else:
         status = "ready"
+        if not environmental_hero(hero):
+            status = "needs_confirmation"
+        if subject_mode == "specified" and not landscape_only and people_count == 0:
+            status = "needs_confirmation"
+            warnings.append("Select one or two user-confirmed subject photos from a numbered contact sheet, "
+                            "or explicitly choose scenery only. Do not deliver this provisional set as final.")
         if requested is None and len(chosen) < goal:
             warnings.append("Fewer safe photos than preferred; using an eligible 5-photo set.")
     excluded["repeated_against_selected"] = sum(
