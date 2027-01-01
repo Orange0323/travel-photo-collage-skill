@@ -2,7 +2,7 @@
 
 通用选图程序接受上传照片或已有授权图库的候选信息，输出 5–7 图拼贴的候选顺序和理由。它不是 Immich 服务端、爬虫、人脸识别模型或权限管理器，不联网、不读取图片字节。
 
-**选图验收：** 主图必须是具有地点/主题代表性的环境大景，局部细节不得代替。指定本人或其他明确主体时，常规成片须包含 1–2 张用户明确确认或授权图库可信既有标签确认的主体照片；无可靠确认则返回 needs_confirmation，给编号联系表请用户选。用户明确选择纯风景才允许 landscape_only=true。
+**选图验收：** 主图必须是具有地点/主题代表性的环境大景，局部细节不得代替。指定本人或其他明确主体时，常规成片须包含 1–2 张用户明确确认或授权图库可信既有标签确认的主体照片；无可靠确认则返回 needs_confirmation，给编号联系表请用户选。用户明确选择纯风景才允许 landscape_only=true。如果用户指定仅该人物单人照，设置 single_subject_only=true，并确认 subject_is_single=true，排除合照及其他人主体，普通背景路人不受影响。
 
 ## 宿主职责
 
@@ -19,6 +19,7 @@
 | `source` | `uploads` 或 `album` |
 | `subject_mode` | 可选：默认 `general`；用户指定人物时 `specified`，人物主体必须有 `subject_confirmed=true` 的可靠授权证据。 |
 | `landscape_only` | 可选布尔值，仅当用户明确选择纯风景时为 true；指定主体无可靠素材默认不得视为最终成片。 |
+| `single_subject_only` | 可选布尔值；用户指定单人照时为 true，必须 subject_mode=specified，不能纳入合照或未确认单人主体。 |
 | `authorization` | 相册必填：`{"granted":true,"scope":"获准范围"}`。仅表示宿主已确认授权，不是权限凭证或赋权操作。 |
 | `topic` | 相册必填，已指定主题/地点/事件，或附日期范围 |
 | `count` | 可选 5/6/7，相册默认尝试 6、允许 5 |
@@ -39,6 +40,7 @@
 | `contains_person`, `person_confirmed` | 相册必填，是否有人及用户或可信证据是否确认目标人物 |
 | `person_is_subject` | 可选。含人时默认 true，明确自然背景路人可 false，不计人物配额 |
 | `subject_confirmed` | 可选布尔：只在用户明确确认是指定人物或获准图库有可信既有主体标签时 true；同时要求 `contains_person` 和 `person_confirmed` 为 true，且为人物主体。不做身份识别；specified 模式缺失不能代替本人。 |
+| `subject_is_single` | 可选布尔值；仅在用户确认或可信授权标签确认指定主体且实际查看确认是单人主体时 true；合照不能为 true，普通背景路人不计。 |
 | `authorized` | 可选，false 排除；宿主只应提供获准范围内候选 |
 | `duplicate_group`, `burst_group`, `content_sha256` | 可选去重标记，同组不重复选 |
 | `story_group` | 可选场景/故事组，鼓励多样性 |
@@ -86,7 +88,7 @@ This generic metadata selector has no network access, gallery credentials, photo
 
 - Uploaded photos have priority. Keep the confirmed 5–7-photo set by default; ask before changing unsuitable counts or fetching replacements.
 - Without uploads, search only through an actually available read-only host adapter for the user's explicitly authorized album, within the requested theme/place/event/date scope. Immich or another library may provide favorites, metadata and semantic candidates. If the topic, scope or connector is missing, ask for the necessary clarification or uploads; never invent album configuration.
-- The host defines a specific core theme, visually inspects thumbnails and records theme_score (direct visual expression of the theme, 0–1), story_relevant (whether the photo contributes to the actual trip narrative), quality, duplicate groups and person evidence. Highest assessed theme expression within suitable representative wide environmental views wins the cover; environmental_view=true records actual visual review, false excludes detail framing from hero selection; missing scores cannot establish visual meaning and require review. Exclude album photos explicitly marked as incidental with no story value, but never silently discard uploads. Favor quality favorites and supplement with varied related views, route scenes, landmarks, purposeful details and one or two diverse confirmed person photos when available. When a user specifies a person (e.g. themselves), set subject_mode=specified and accept person subjects only when subject_confirmed=true based on explicit user confirmation or a trusted existing label in an authorized library. Never guess identity from faces or clothing, or include unconfirmed other-person portraits/action close-ups. Incidental background pedestrians are allowed but do not count toward subject slots. Without a confirmed specified target, provide a small numbered contact sheet for the user to confirm. Status is needs_confirmation until at least one and ideally two confirmed subject photos are selected, or the user explicitly chooses scenery-only (landscape_only=true). Do not present provisional scenery as final. Preserve ordinary uploads; when a specified-subject upload conflict exists, ask rather than silently dropping files.
+- The host defines a specific core theme, visually inspects thumbnails and records theme_score (direct visual expression of the theme, 0–1), story_relevant (whether the photo contributes to the actual trip narrative), quality, duplicate groups and person evidence. Highest assessed theme expression within suitable representative wide environmental views wins the cover; environmental_view=true records actual visual review, false excludes detail framing from hero selection; missing scores cannot establish visual meaning and require review. Exclude album photos explicitly marked as incidental with no story value, but never silently discard uploads. Favor quality favorites and supplement with varied related views, route scenes, landmarks, purposeful details and one or two diverse confirmed person photos when available. When a user specifies a person (e.g. themselves), set subject_mode=specified and accept person subjects only when subject_confirmed=true based on explicit user confirmation or a trusted existing label in an authorized library. Never guess identity from faces or clothing, or include unconfirmed other-person portraits/action close-ups. Incidental background pedestrians are allowed but do not count toward subject slots. Without a confirmed specified target, provide a small numbered contact sheet for the user to confirm. Status is needs_confirmation until at least one and ideally two confirmed subject photos are selected, or the user explicitly chooses scenery-only (landscape_only=true). Do not present provisional scenery as final. For an explicitly solo-only request set single_subject_only=true and require subject_is_single=true: a confirmed specified person photographed as the sole intentional subject. Group photos and other person subjects are excluded; background pedestrians remain allowed. Preserve ordinary uploads; when a specified-subject upload conflict exists, ask rather than silently dropping files.
 - Use the schema v1 table and synthetic JSON example above. `authorization.granted` records existing host-confirmed approval; it cannot grant permission. The selector cannot independently prove identity, deduplicate pixels or discover photos.
 - Run `python scripts/select_photos.py --manifest candidates.json --output selected.json`. Only a ready result proceeds after visual review and any needed user confirmation. Non-ready exits 2; never broaden the search scope or fabricate inputs.
 - Materialize only authorized selected originals in the approved environment. Pass them in order to `compose.py` (hero first). Use verified place/region titles and avoid unnecessary black title outlines. Keep actual manifests, asset IDs, original photos and library settings outside this public repository. Never overwrite original files or change the library. Selection is deterministic; layout randomness is controlled by the renderer seed.

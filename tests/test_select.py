@@ -164,6 +164,29 @@ class TestSelector(unittest.TestCase):
         with self.assertRaises(ValueError):
             select(m)
 
+    def test_only_confirmed_single_person_when_requested(self):
+        photos = [candidate(str(i)) for i in range(5)] + [
+            candidate("solo", "portrait", contains_person=True, person_confirmed=True,
+                      subject_confirmed=True, subject_is_single=True),
+            candidate("group", "group", True, contains_person=True, person_confirmed=True,
+                      subject_confirmed=True, subject_is_single=False),
+            candidate("unreviewed-solo", "activity", True, contains_person=True,
+                      person_confirmed=True, subject_confirmed=True),
+            candidate("background", "landscape", contains_person=True, person_is_subject=False),
+        ]
+        m=album(photos, subject_mode="specified", single_subject_only=True, count=6)
+        r=select(m)
+        self.assertEqual(r["status"],"ready")
+        ids={p["asset_id"] for p in r["selected"]}
+        self.assertIn("solo",ids)
+        self.assertFalse(ids & {"group","unreviewed-solo"})
+        m["photos"]=[p for p in photos if p["asset_id"]!="solo"]
+        self.assertEqual(select(m)["status"],"needs_confirmation")
+        m["landscape_only"]=True
+        self.assertEqual(select(m)["status"],"ready")
+        m["subject_mode"]="general"
+        with self.assertRaises(ValueError):select(m)
+
     def test_subject_restricted_uploads_ask_instead_of_dropping(self):
         photos = [candidate(str(i)) for i in range(4)]
         photos.append(candidate("user-supplied-person","portrait",contains_person=True,

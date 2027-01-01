@@ -7,7 +7,7 @@ description: Turn 5–7 uploaded photographs or photos selected from an explicit
 
 只使用用户上传或明确授权提供的照片原图，不以生成式 AI 重绘场景或人物。保留人物、天气、场景及原色，仅允许 EXIF 方向校正、缩放及合理裁切。绝不修改原文件。
 
-**选图验收规则：** 主图必须是真实表达旅行地点及核心主题的环境大景，不是细节或人物特写。宿主实际目视后用 `environmental_view=true` 标注已核实大景。小图以丰富叙事的具体小景、路途、地标、人物和有意义细节为主。指定主体人物（如用户本人）时，常规成片须包含 1–2 张由用户明确确认或授权图库中可信既有标签确认的本人照片；没有确认素材则提供最少一组编号候选联系表，请用户选择，返回 `needs_confirmation`，不要把纯景草稿当最终交付。仅用户明确选择纯景时设置 `landscape_only=true`，背景路人不计人物；不凭脸、衣着或推测识别。上传照片默认保留，冲突时请用户确认而非静默删除。题字无不必要黑描边。
+**选图验收规则：** 主图必须是真实表达旅行地点及核心主题的环境大景，不是细节或人物特写。宿主实际目视后用 `environmental_view=true` 标注已核实大景。小图以丰富叙事的具体小景、路途、地标、人物和有意义细节为主。指定主体人物（如用户本人）时，常规成片须包含 1–2 张由用户明确确认或授权图库中可信既有标签确认的本人照片；没有确认素材则提供最少一组编号候选联系表，请用户选择，返回 `needs_confirmation`，不要把纯景草稿当最终交付。仅用户明确选择纯景时设置 `landscape_only=true`，背景路人不计人物；不凭脸、衣着或推测识别。如果用户明确只要指定人物的单人照，设置 single_subject_only=true；人物素材还须经确认是该人的单人照（subject_is_single=true），排除合照及其他人物主体。背景路人不影响单人主体。上传照片默认保留，冲突时请用户确认而非静默删除。题字无不必要黑描边。
 
 
 ## 入口路由
@@ -48,4 +48,4 @@ Use original uploaded or explicitly authorized photographs, not AI-generated res
 
 If another skill supplies a selected photo manifest, use only confirmed files. Do not automatically connect to a private gallery or publish the output.
 
-**Acceptance guard:** For specified-subject collages, require 1–2 explicitly confirmed subject photos alongside a wide environmental hero. If missing, show the user numbered candidate photos and treat scenery-only output as provisional; only an explicit user scenery-only choice permits `landscape_only=true`. Background pedestrians do not count. Preserve user-uploaded sets, asking about conflicts instead of silently discarding them.
+**Acceptance guard:** For specified-subject collages, require 1–2 explicitly confirmed subject photos alongside a wide environmental hero. If missing, show the user numbered candidate photos and treat scenery-only output as provisional; only an explicit user scenery-only choice permits `landscape_only=true`. Background pedestrians do not count. If the user specifies solo photos only, set single_subject_only=true and require subject_is_single=true based on visual composition plus trusted subject attestation; exclude groups and other subjects. Preserve user-uploaded sets, asking about conflicts instead of silently discarding them.

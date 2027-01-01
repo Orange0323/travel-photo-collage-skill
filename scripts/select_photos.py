@@ -22,6 +22,10 @@ def validate(manifest):
         raise ValueError("subject_mode must be general or specified")
     if "landscape_only" in manifest and type(manifest["landscape_only"]) is not bool:
         raise ValueError("landscape_only must be an explicit boolean")
+    if "single_subject_only" in manifest and type(manifest["single_subject_only"]) is not bool:
+        raise ValueError("single_subject_only must be an explicit boolean")
+    if manifest.get("single_subject_only") and subject_mode != "specified":
+        raise ValueError("single_subject_only requires specified subject mode")
     if source not in {"uploads", "album"}:
         raise ValueError("Source must be uploads or album")
     if source == "album":
@@ -58,7 +62,7 @@ def validate(manifest):
                     or not 0 <= score <= 1):
                 raise ValueError("Host-assessed theme_score must be in [0,1]")
         for key in ("favorite", "theme_match", "story_relevant", "contains_person", "person_confirmed",
-                    "person_is_subject", "subject_confirmed", "authorized", "environmental_view"):
+                    "person_is_subject", "subject_confirmed", "authorized", "environmental_view", "subject_is_single"):
             if key in p and type(p[key]) is not bool:
                 raise ValueError(f"{key} must be boolean when present")
         if source == "album" and not all(key in p for key in ("contains_person", "person_confirmed")):
@@ -71,6 +75,8 @@ def validate(manifest):
                 p.get("contains_person") is True and p.get("person_confirmed") is True
                 and p.get("person_is_subject", True) is True):
             raise ValueError("subject_confirmed requires explicit confirmed person as the subject")
+        if p.get("subject_is_single") is True and (p.get("subject_confirmed") is not True or p["role"] == "group"):
+            raise ValueError("subject_is_single requires an attested specified subject and no group role")
         for key in ("duplicate_group", "burst_group", "story_group", "content_sha256"):
             if key in p and (not isinstance(p[key], str) or not p[key].strip()):
                 raise ValueError(f"{key} must be a nonempty string when present")
@@ -81,7 +87,7 @@ def validate(manifest):
     if (not isinstance(min_quality, (int, float)) or isinstance(min_quality, bool)
             or not 0 <= min_quality <= 1):
         raise ValueError("min_quality must be in [0,1]")
-    return source, photos, count, min_quality, subject_mode, manifest.get("landscape_only", False)
+    return source, photos, count, min_quality, subject_mode, manifest.get("landscape_only", False), manifest.get("single_subject_only", False)
 
 
 def repeated(p, chosen):
@@ -97,7 +103,7 @@ def portrait(p):
             and p.get("person_is_subject", True) is True)
 
 
-def wrong_subject(p, subject_mode):
+def wrong_subject(p, subject_mode, single_subject_only=False):
     # Only the host/user can attest the specified person's identity, using
     # explicit confirmation or trusted authorized existing labels. We do not
     # perform facial or clothing recognition. Background people are not a subject.
@@ -106,7 +112,8 @@ def wrong_subject(p, subject_mode):
     if "contains_person" not in p:
         return True
     return (p.get("contains_person") is True and p.get("person_is_subject", True)
-            and p.get("subject_confirmed") is not True)
+            and (p.get("subject_confirmed") is not True or
+                 (single_subject_only and (p.get("subject_is_single") is not True or p["role"] == "group"))))
 
 
 def landscape(p):
@@ -158,11 +165,12 @@ def describe(p, reason):
     return {"asset_id": p["asset_id"], "role": p["role"],
             "favorite": bool(p.get("favorite")), "confirmed_person": portrait(p),
             "confirmed_subject": p.get("subject_confirmed") is True,
+            "subject_is_single": p.get("subject_is_single") is True,
             "reason": reason}
 
 
 def select(manifest):
-    source, photos, requested, min_quality, subject_mode, landscape_only = validate(manifest)
+    source, photos, requested, min_quality, subject_mode, landscape_only, single_subject_only = validate(manifest)
     warnings = []
     excluded = Counter()
     if source == "uploads":
@@ -178,7 +186,7 @@ def select(manifest):
         if landscape_only and any(p.get("contains_person") and p.get("person_is_subject", True) for p in photos):
             return {"status": "needs_confirmation", "selected": [], "warnings":
                     ["Landscape-only request conflicts with supplied person photos; confirm the set."]}
-        if any(wrong_subject(p, subject_mode) for p in photos):
+        if any(wrong_subject(p, subject_mode, single_subject_only) for p in photos):
             return {"status": "needs_confirmation", "selected": [],
                     "warnings": ["Uploaded set contains an unconfirmed specified subject or other person "
                                  "as subject. Confirm which photos may be used; no uploads are silently discarded."]}
@@ -219,7 +227,7 @@ def select(manifest):
             excluded["quality_below_threshold"] += 1
         elif landscape_only and p.get("contains_person") and p.get("person_is_subject", True):
             excluded["landscape_only"] += 1
-        elif wrong_subject(p, subject_mode):
+        elif wrong_subject(p, subject_mode, single_subject_only):
             excluded["specified_subject_unconfirmed"] += 1
         elif (p.get("contains_person", False)
                 and p.get("person_is_subject", True)
