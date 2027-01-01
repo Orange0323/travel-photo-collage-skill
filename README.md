@@ -25,13 +25,21 @@
 - 自动从主图底部取出低饱和背景色；标题、背景色、裁切焦点和导出尺寸可配置。
 - 照片只进行 EXIF 方向校正、等比裁切、缩放及拼接，不重绘人脸、不改变地点或天气，也不修改原图。
 - 支持种子复现、原版固定模板，以及导出不含私人照片路径的版式 JSON。小图保持分隔并在画布内，必要时回退到安全基础模板，不会主动打乱用户指定的输入顺序。
-- 支持 Codex 或兼容 Agent Skills 的环境；Python 渲染器可独立执行。本项目不需要 API 密钥，不连接私人图库，渲染过程无需网络。
+- 支持 Codex 或兼容 Agent Skills 的环境；Python 渲染器可独立执行。拼贴渲染无需 API 密钥和网络；未上传照片时，宿主的已授权只读图库适配器可提供候选清单，通用选择器不会自行连接图库。
 
-## 一句话使用
+## 两种入口：直接复制提示词
 
-请在支持 Skill 安装和代码执行的 AI 工作模式中上传 5–7 张照片。豆包电脑版请选择「工作任务」及「本地电脑」，普通聊天模式无法安装 Skill；具体宿主能力以实际环境为准。
+请在支持 Skill 安装和代码执行的 AI 工作模式中使用。豆包电脑版请选择「工作任务」及「本地电脑」，普通聊天模式无法安装 Skill；具体宿主能力以实际环境为准。
 
-> 请安装并使用这个 Skill：https://github.com/Orange0323/travel-photo-collage-skill 。读取 SKILL.md 和配套脚本，先选一张最适合作为封面的主图，再根据照片数量和构图错落布置小图，留出呼吸感，搭配背景色和地点标题。实际运行拼图程序，直接输出可下载的高清海报。只使用上传的原图，不重绘人物或修改人脸。
+### ① 已上传照片：直接拼贴
+
+> 请安装并使用这个 Skill：https://github.com/Orange0323/travel-photo-collage-skill 。读取 SKILL.md 和配套脚本，先选一张最适合作为封面的主图，再根据照片数量和构图错落布置小图，留出呼吸感，搭配背景色和地点标题。实际运行拼图程序，直接输出可下载的高清海报。只使用上传的原图，不重绘人物或修改人脸。不自动搜索其他图库。
+
+### ② 未上传照片：从已授权相册选图并拼贴
+
+> 请安装并使用这个 Skill：https://github.com/Orange0323/travel-photo-collage-skill 。我想制作【地点/旅行主题，例如长白山】的旅行拼贴。若你已有我明确授权的可读相册（如 Immich 或其他图库），仅在获准范围内检索该主题，优先高质量收藏并补齐其他同主题照片，选择宽幅风景主图、不同视角/细节及 1–2 张可靠确认的人物图。不猜陌生人身份、不重复连拍、没有素材就说明。给出选图理由，按需让我确认，再实际拼图并交付高清海报。无授权相册或未连接时请让我上传原图，不自行连接图库。
+
+两种入口共用同一拼贴器。上传 5–7 张默认保留全部；上传数量不合适或选图不足时先协商，不隐式访问图库。图库检索仅由宿主已有的授权只读连接完成，候选清单交给 `scripts/select_photos.py`。[选图清单接口](docs/PHOTO_SELECTOR.md) 包含收藏、主题、去重、人物及主图筛选规则，不自带图库配置或凭据。真实照片、资产 ID 和清单必须留在获准环境。
 
 也可以将本仓库克隆到 Agent 的本地 Skills 目录，例如 `~/.codex/skills/travel-photo-collage`，必要时重新加载技能。Agent 应先检查原图，选择主图及配角图，调整焦点并渲染；你也可以明确照片顺序。
 
@@ -71,7 +79,7 @@ python scripts/compose.py --title "山野日记" --output poster.jpg hero.jpg a.
 python -m unittest discover -s tests -v
 ~~~
 
-本项目仅包含通用拼图能力，不包含原始私人照片、私人图库、API 凭据或连接配置。图库选图可通过独立 Skill 提供已确认的本地照片。本软件采用 MIT 许可证，仅使用获得许可的照片。
+本项目包含通用拼图与清单选图能力，不包含原始私人照片、私人图库、API 凭据或连接配置。图库访问仅由已授权宿主适配器提供。本软件采用 MIT 许可证，仅使用获得许可的照片。
 
 ---
 
@@ -87,13 +95,21 @@ See the gallery above for real poster examples from the earlier base layouts, pu
 - Automatically samples a muted background from the hero. Title, color, crop positions, and export size are configurable.
 - Preserves original content: EXIF orientation, crop, resize, and compositing only. No generative redraw of faces or landscapes.
 - Seed-based reproducibility, fixed layouts, and optional layout JSON export without private photo paths. Separation and bounds are checked; the renderer falls back to a safe base template if needed. Supplied photo order is not shuffled.
-- Works with Codex or any Agent Skills-compatible environment; the Python renderer also works standalone. No API key or network required for rendering, and no connection to private photo libraries.
+- Works with Codex or any Agent Skills-compatible environment; the Python renderer also works standalone. No API key or network required for rendering; an explicitly authorized read-only host adapter may supply album candidates. The generic selector never connects to a library itself.
 
-## Use with an agent
+## Two entry points: copy a prompt
 
-Upload 5–7 photos to an AI work mode that supports skill installation and code execution. Clone this repository into your agent's local skills directory (e.g. `~/.codex/skills/travel-photo-collage`) and restart/reload skill discovery if needed. Ask:
+Use an AI work mode that supports skill installation and code execution. Clone this repository into your agent's local skills directory (e.g. `~/.codex/skills/travel-photo-collage`) and restart/reload skill discovery if needed. Ask:
 
-> Install and use the Skill from https://github.com/Orange0323/travel-photo-collage-skill . Read SKILL.md and the accompanying scripts. Choose a strong scenic hero, adapt the staggered supporting layout to the photo count, use complementary colors and a restrained destination title, actually run the renderer, and provide a downloadable high-resolution poster. Use only the original supplied photos; do not redraw people or alter faces.
+### ① Uploaded photos: compose directly
+
+> Install and use the Skill from https://github.com/Orange0323/travel-photo-collage-skill . Read SKILL.md and the accompanying scripts. Choose a strong scenic hero, adapt the staggered supporting layout to the photo count, use complementary colors and a restrained destination title, actually run the renderer, and provide a downloadable high-resolution poster. Use only the original supplied photos; do not redraw people or alter faces, and do not automatically search another album.
+
+### ② No uploads: select from an authorized album, then compose
+
+> Install and use the Skill at https://github.com/Orange0323/travel-photo-collage-skill . Make a collage about [destination or trip theme]. If you already have my explicitly authorized read-only photo library access (e.g. Immich), search only within the approved scope. Prefer quality favorites and supplement with distinct relevant scenes and details. Choose a wide scenic hero plus one or two reliably confirmed person photos when available; avoid duplicates and never guess identities. Explain the choices, ask me to confirm if needed, then actually render a high-resolution poster. If an authorized library is not connected, ask for uploads instead; never connect automatically.
+
+Both paths use the same renderer. Keep all 5–7 supplied photos by default and resolve unsuitable counts with the user. The host can normalize authorized read-only search results to a [generic manifest](docs/PHOTO_SELECTOR.md) and call `scripts/select_photos.py`. This package has no credentials or automatic library connector; keep real photos, asset IDs and manifests in the approved environment.
 
 The agent should inspect the images, choose hero and supporting roles, determine safe crop centering, and render. You can supply the chosen order instead.
 
@@ -133,4 +149,4 @@ Tests:
 python -m unittest discover -s tests -v
 ~~~
 
-MIT license for the software. Use only photos you have permission to use. This public package contains no private source photos, credentials, or photo-library connection settings. A separate picker can supply authorized local photos.
+MIT license for the software. Use only photos you have permission to use. This public package contains no private source photos, credentials, or photo-library connection settings. An authorized host adapter can supply selected local photos; keep real manifests and album settings private.

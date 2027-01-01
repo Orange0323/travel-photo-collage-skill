@@ -1,0 +1,126 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "select_photos.py"
+# Import by explicit path so the script is tested directly.
+from importlib.util import spec_from_file_location, module_from_spec
+spec = spec_from_file_location("travel_selector", SCRIPT)
+mod = module_from_spec(spec)
+spec.loader.exec_module(mod)
+select = mod.select
+
+
+def candidate(ref, role="landscape", favorite=False, **kw):
+    p = dict(asset_id=ref, width=1600, height=900, favorite=favorite, role=role,
+             theme_match=True, quality=.85, contains_person=False, person_confirmed=False)
+    p.update(kw)
+    return p
+
+
+def album(photos, **kw):
+    m = dict(schema_version=1, source="album", topic="synthetic trip",
+             authorization={"granted": True, "scope": "synthetic album"}, photos=photos)
+    m.update(kw)
+    return m
+
+
+class TestSelector(unittest.TestCase):
+    def test_album_variety_and_auth(self):
+        photos = [
+            candidate("demo-hero", "hero", False, story_group="scene"),
+            candidate("demo-narrow", "hero", True, width=500, height=900),
+            candidate("demo-p1", "portrait", True, contains_person=True,
+                      person_confirmed=True, story_group="a", duplicate_group="same"),
+            candidate("demo-repeat", "portrait", True, contains_person=True,
+                      person_confirmed=True, story_group="a", duplicate_group="same", quality=.5),
+            candidate("demo-p2", "activity", False, contains_person=True,
+                      person_confirmed=True, story_group="b"),
+            candidate("demo-fav", "detail", True, story_group="c", burst_group="b1"),
+            candidate("demo-burst", "detail", True, story_group="c", burst_group="b1", quality=.5),
+            candidate("demo-landmark", "landmark", False, story_group="d"),
+            candidate("demo-other", "other", True, story_group="e"),
+            candidate("demo-stranger", "portrait", True, contains_person=True),
+            candidate("demo-incidental", "landscape", False, contains_person=True, person_is_subject=False),
+            candidate("demo-foreign", "landscape", True, theme_match=False),
+            candidate("demo-denied", "landscape", True, authorized=False),
+            candidate("demo-weak", "landscape", True, quality=.1),
+        ]
+        for count in (5, 6, 7):
+            data = album(photos, count=count)
+            result = select(data)
+            self.assertEqual(result["status"], "ready")
+            ids = [p["asset_id"] for p in result["selected"]]
+            self.assertEqual(ids[0], "demo-hero")
+            self.assertEqual(len(ids), count)
+            self.assertIn("demo-p1", ids)
+            self.assertIn("demo-p2", ids)
+            self.assertNotIn("demo-repeat", ids)
+            self.assertNotIn("demo-burst", ids)
+            self.assertFalse(set(ids) & {"demo-stranger","demo-foreign","demo-denied","demo-weak"})
+            self.assertTrue(any(p["favorite"] for p in result["selected"]))
+            self.assertEqual(sum(p["confirmed_person"] for p in result["selected"]), 2)
+            self.assertEqual(result, select(data))
+            self.assertEqual(result["excluded_counts"]["unconfirmed_person_subject"], 1)
+
+    def test_no_authorization_or_topic(self):
+        photos = [candidate(str(i)) for i in range(7)]
+        for kw in (dict(authorization=None), dict(authorization={"granted":False,"scope":"none"}),
+                   dict(authorization={"granted": True}), dict(topic="")):
+            with self.assertRaises(ValueError):
+                select(album(photos, **kw))
+
+    def test_no_people_and_insufficient(self):
+        photos = [candidate(str(i), story_group=str(i)) for i in range(5)]
+        result = select(album(photos))
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(len(result["selected"]), 5)
+        self.assertTrue(any("No reliably" in w for w in result["warnings"]))
+        self.assertEqual(select(album(photos, count=6))["status"], "insufficient_candidates")
+        self.assertEqual(select(album(photos[:4]))["status"], "insufficient_candidates")
+        repeats = [candidate(str(i), duplicate_group="same") for i in range(8)]
+        self.assertEqual(select(album(repeats))["status"], "insufficient_candidates")
+
+    def test_uploads_preserved_no_album(self):
+        photos = [candidate(str(i), "detail", duplicate_group="repeat") for i in range(4)]
+        photos.append(candidate("cover", "hero"))
+        result = select(dict(schema_version=1, source="uploads", photos=photos))
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual([p["asset_id"] for p in result["selected"]], ["cover","0","1","2","3"])
+        self.assertTrue(any("repeats" in w for w in result["warnings"]))
+        self.assertEqual(select(dict(schema_version=1, source="uploads", photos=photos[:4]))["status"],
+                         "needs_confirmation")
+        photos[0]["authorized"] = False
+        with self.assertRaises(ValueError):
+            select(dict(schema_version=1, source="uploads", photos=photos))
+
+    def test_invalid_metadata(self):
+        for kw in (dict(quality=1.1),dict(width=0),dict(favorite="yes"),
+                   dict(person_confirmed=True),dict(role="nonsense")):
+            with self.assertRaises(ValueError):
+                select(album([candidate("x", **kw)]))
+        with self.assertRaises(ValueError):
+            select(album([candidate("duplicate"),candidate("duplicate")]))
+
+    def test_cli_new_output_only_no_paths(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            photos = [candidate(f"fake-{i}",path="placeholder/source.jpg") for i in range(6)]
+            manifest, out = root / "manifest.json", root / "plan.json"
+            manifest.write_text(json.dumps(album(photos)), encoding="utf-8")
+            cmd = [sys.executable, str(SCRIPT), "--manifest",str(manifest),"--output",str(out)]
+            subprocess.run(cmd,check=True,capture_output=True)
+            self.assertTrue(out.is_file())
+            text = out.read_text(encoding="utf-8")
+            self.assertNotIn("placeholder/source.jpg",text)
+            self.assertNotIn("synthetic album",text)
+            self.assertEqual(json.loads(text)["status"],"ready")
+            self.assertNotEqual(subprocess.run(cmd,capture_output=True).returncode,0)
+            self.assertEqual(text,out.read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

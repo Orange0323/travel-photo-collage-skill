@@ -1,0 +1,82 @@
+# 选图适配器及清单接口
+
+通用选图程序接受上传照片或已有授权图库的候选信息，输出 5–7 图拼贴的候选顺序和理由。它不是 Immich 服务端、爬虫、人脸识别模型或权限管理器，不联网、不读取图片字节。
+
+## 宿主职责
+
+1. 有上传优先直接拼贴；5–7 张默认全部保留。无上传时，仅在用户明确授权相册且宿主有相应只读适配器后，按指定主题/地点/事件/日期范围检索。Immich 的收藏、语义搜索和元数据均可作为线索；其他图库也可实现相同接口。未连接、授权不明或主题缺失时问用户，不猜测配置、不索要无必要信息。
+2. 宿主查看实际缩略图，确认相关性、画质、重复组及人物证据。收藏是偏好，不压过主题匹配和多样性。未知人物主体不得入选相册候选；明确非主体的远处人物不计人物配额。质量为宿主统一评估（0–1），不是脚本的自动审美评分。
+3. 只读生成本地清单并运行选择器。检查实际照片、构图、选择理由和人物确认；不够时不擅自扩范围、替换素材或凑数。必要时请用户确认。仅把选中的授权原图获取到获准环境，再交给同一渲染器，第一张为主图。
+4. 原图、真实候选清单、资产 ID、图库配置和人物信息仅留获准环境，不加入公共仓库，不修改原图、收藏或相册内容。
+
+## JSON v1
+
+| 根字段 | 要求 |
+| --- | --- |
+| `schema_version` | 固定 1 |
+| `source` | `uploads` 或 `album` |
+| `authorization` | 相册必填：`{"granted":true,"scope":"获准范围"}`。仅表示宿主已确认授权，不是权限凭证或赋权操作。 |
+| `topic` | 相册必填，已指定主题/地点/事件，或附日期范围 |
+| `count` | 可选 5/6/7，相册默认尝试 6、允许 5 |
+| `min_quality` | 可选，图库质量下限默认 0.45，宿主需采用统一评分；不能为凑数盲目降阈值 |
+| `photos` | 候选数组 |
+
+| 每项字段 | 含义 |
+| --- | --- |
+| `asset_id` | 唯一不透明本地引用，真实值私有 |
+| `role` | `hero` / `landscape` / `landmark` / `portrait` / `activity` / `action` / `group` / `detail` / `other` |
+| `width`, `height` | 正整数，优先 EXIF 旋转后的显示尺寸 |
+| `quality` | 0–1 宿主评估 |
+| `theme_match` | 相册仅 true 入选，宿主核实主题/地点/事件，不确定不能猜测 |
+| `favorite` | 可选收藏标记，默认 false |
+| `contains_person`, `person_confirmed` | 相册必填，是否有人及用户或可信证据是否确认目标人物 |
+| `person_is_subject` | 可选。含人时默认 true，明确非主体可 false，不计人物配额 |
+| `authorized` | 可选，false 排除；宿主只应提供获准范围内候选 |
+| `duplicate_group`, `burst_group`, `content_sha256` | 可选去重标记，同组不重复选 |
+| `story_group` | 可选场景/故事组，鼓励多样性 |
+| `captured_at`, `path` | 可由宿主本地维护；脚本不读取图片、不将这些字段写入输出 |
+
+仅示意一条虚构候选，正式清单须具备足量 5–7 图：
+
+~~~json
+{
+  "schema_version": 1,
+  "source": "album",
+  "authorization": {"granted": true, "scope": "synthetic demonstration only"},
+  "topic": "fictional mountain outing",
+  "count": 5,
+  "photos": [
+    {
+      "asset_id": "synthetic-candidate-001",
+      "role": "landscape",
+      "width": 1600,
+      "height": 900,
+      "quality": 0.9,
+      "theme_match": true,
+      "favorite": true,
+      "contains_person": false,
+      "person_confirmed": false,
+      "story_group": "fictional-scene-A"
+    }
+  ]
+}
+~~~
+
+~~~sh
+python scripts/select_photos.py --manifest candidates.json --output selected.json
+~~~
+
+状态为 `ready`、`needs_confirmation` 或 `insufficient_candidates`。仅 ready 才进入拼贴且仍需视觉验收，非 ready 退出码 2；输出文件不可覆盖。选择顺序、角色、收藏标记、可靠人物标记、理由和警告会写入新文件，不包含原路径、图库配置或人物身份。优先宽幅风景主图；目标人物 1–2 张且不同角色或场景，再依据收藏、画质和多样性补足。选择对固定清单确定性复现，版式变化由拼贴器 seed 控制。选图程序无法独立识别人脸、语义质量及重复视觉内容，必须依赖宿主提供的有效证据。
+
+---
+
+# Photo selector adapter and manifest
+
+This generic metadata selector has no network access, gallery credentials, photo reader, facial recognition model or authorization service.
+
+- Uploaded photos have priority. Keep the confirmed 5–7-photo set by default; ask before changing unsuitable counts or fetching replacements.
+- Without uploads, search only through an actually available read-only host adapter for the user's explicitly authorized album, within the requested theme/place/event/date scope. Immich or another library may provide favorites, metadata and semantic candidates. If the topic, scope or connector is missing, ask for the necessary clarification or uploads; never invent album configuration.
+- The host verifies thumbnail relevance, quality, duplicate groups and person-confirmation evidence. Prefer a wide scenic cover and one or two diverse confirmed person photos when available. Favor high-quality favorites and supplement with distinct relevant scenes. No guessing the identity of strangers; incidental background people do not count as a person shot.
+- Use the schema v1 table and synthetic JSON example above. `authorization.granted` records existing host-confirmed approval; it cannot grant permission. The selector cannot independently prove identity, deduplicate pixels or discover photos.
+- Run `python scripts/select_photos.py --manifest candidates.json --output selected.json`. Only a ready result proceeds after visual review and any needed user confirmation. Non-ready exits 2; never broaden the search scope or fabricate inputs.
+- Materialize only authorized selected originals in the approved environment. Pass them in order to `compose.py` (hero first). Keep actual manifests, asset IDs, original photos and library settings outside this public repository. Never overwrite original files or change the library. Selection is deterministic; layout randomness is controlled by the renderer seed.
