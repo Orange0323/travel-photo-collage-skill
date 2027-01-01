@@ -1,77 +1,136 @@
-# Travel Photo Collage Skill · 旅行记忆拼贴
+# 旅行记忆拼贴 · Travel Photo Collage Skill
 
-A portable Agent Skill for turning **5–7 of your own photographs** into a coherent travel-memory poster: one full-width landscape, a complementary lower color field, staggered supporting photographs, and a restrained title.
+一个可移植的 Agent Skill，用 **5–7 张自己的原始照片** 生成一张旅行记忆海报：选一张大景观作为主图，底部取色延伸，其他照片错落排列，配上简洁地点标题。
 
-## Gallery · 实际成片
+## 实际成片 · Gallery
 
 | 广西 · 喀斯特洞穴 | 吉林 · 长白山 |
 | :---: | :---: |
-| [![Karst cave travel poster](examples/guangxi-cave.jpg)](examples/guangxi-cave.jpg) | [![Changbai Mountain travel poster](examples/changbai-mountain.jpg)](examples/changbai-mountain.jpg) |
+| [![广西喀斯特洞穴旅行海报](examples/guangxi-cave.jpg)](examples/guangxi-cave.jpg) | [![长白山旅行海报](examples/changbai-mountain.jpg)](examples/changbai-mountain.jpg) |
 | **新疆 · 魔鬼城** | **新疆 · 伊犁草原** |
-| [![Yardang travel poster](examples/xinjiang-yardang.jpg)](examples/xinjiang-yardang.jpg) | [![Yili grassland travel poster](examples/yili-grassland.jpg)](examples/yili-grassland.jpg) |
+| [![新疆魔鬼城旅行海报](examples/xinjiang-yardang.jpg)](examples/xinjiang-yardang.jpg) | [![伊犁草原旅行海报](examples/yili-grassland.jpg)](examples/yili-grassland.jpg) |
 
-*Real rendered examples, published with the photographer's permission. Only flattened posters are included; the input originals are not distributed. These gallery photographs are for visual reference and are not covered by the software's MIT license.*
+*实际渲染成片，经摄影者许可公开。仅展示合成后的成片，不分发原始照片。样片仅供视觉参考，不适用软件的 MIT 许可证。以上为已有版式成片。*
 
 <details>
-<summary>5 / 6 / 7-photo layout diagram · 版式示意</summary>
+<summary>5 / 6 / 7 张照片版式示意（原版基础模板）</summary>
 
-![Layout preview: 5, 6, and 7 photo layouts](examples/layout-preview.png)
+![5、6、7 张照片的基础版式示意](examples/layout-preview.png)
 
 </details>
 
+## 主要功能
+
+- 随图片数量生成 1:1 布局：一张主图 + 4、5 或 6 张小图。默认在安全范围内随机调整留白、比例、位置和整体镜像，让每张海报有不同的呼吸感。
+- 自动从主图底部取出低饱和背景色；标题、背景色、裁切焦点和导出尺寸可配置。
+- 照片只进行 EXIF 方向校正、等比裁切、缩放及拼接，不重绘人脸、不改变地点或天气，也不修改原图。
+- 支持种子复现、原版固定模板，以及导出不含私人照片路径的版式 JSON。小图保持分隔并在画布内，必要时回退到安全基础模板，不会主动打乱用户指定的输入顺序。
+- 支持 Codex 或兼容 Agent Skills 的环境；Python 渲染器可独立执行。本项目不需要 API 密钥，不连接私人图库，渲染过程无需网络。
+
+## 一句话使用
+
+请在支持 Skill 安装和代码执行的 AI 工作模式中上传 5–7 张照片。豆包电脑版请选择「工作任务」及「本地电脑」，普通聊天模式无法安装 Skill；具体宿主能力以实际环境为准。
+
+> 请安装并使用这个 Skill：https://github.com/Orange0323/travel-photo-collage-skill 。读取 SKILL.md 和配套脚本，先选一张最适合作为封面的主图，再根据照片数量和构图错落布置小图，留出呼吸感，搭配背景色和地点标题。实际运行拼图程序，直接输出可下载的高清海报。只使用上传的原图，不重绘人物或修改人脸。
+
+也可以将本仓库克隆到 Agent 的本地 Skills 目录，例如 `~/.codex/skills/travel-photo-collage`，必要时重新加载技能。Agent 应先检查原图，选择主图及配角图，调整焦点并渲染；你也可以明确照片顺序。
+
+## 命令行使用
+
+Python 3.10+ 和 Pillow。在自己的环境中安装：
+
+~~~sh
+python -m pip install -r requirements.txt
+# 可选：支持 HEIC/HEIF 原图
+python -m pip install pillow-heif
+~~~
+
+~~~sh
+python scripts/compose.py --title "山野日记" --output poster.jpg hero.jpg a.jpg b.jpg c.jpg d.jpg e.jpg
+~~~
+
+总共传入 **5、6 或 7** 张照片，第一张为主图。脚本不会覆盖已有导出。默认每次生成带有随机变化的版式，终端输出的 seed 可用于复现构图。
+
+可选参数：
+
+- `--seed 123`：以固定种子复现同样照片数量的布局；使用相同输入顺序和其他渲染参数可复现成片。
+- `--fixed-layout`：使用原版固定模板，不能与 `--seed` 同时使用。
+- `--layout-out layout.json`：另存种子和归一化矩形，不包含照片路径。
+- `--size 2400`：输出 2400 × 2400 正方形（范围 800–6000）。
+- `--color "#41546A"`：覆盖自动取色背景。
+- `--title-color "#FAF9EF"`：指定标题颜色。
+- `--font /path/to/font.ttf`：指定本机字体，尤其是中文字形。
+- `--focus focus.json`：每张照片对应一组 `[x,y]` 裁切中心，各值在 [0,1]；`[0.5,0.5]` 为居中。
+- `--demo 6`：不传照片，渲染编号示意图。
+
+安全基础模板定义在 [assets/layouts.json](assets/layouts.json)。版式生成器执行有界随机调整，并验证留白、边界和小图间距，不满足时回退。正式导出前请检查人脸、人物、重要景物的裁切以及文字对比度。
+
+测试：
+
+~~~sh
+python -m unittest discover -s tests -v
+~~~
+
+本项目仅包含通用拼图能力，不包含原始私人照片、私人图库、API 凭据或连接配置。图库选图可通过独立 Skill 提供已确认的本地照片。本软件采用 MIT 许可证，仅使用获得许可的照片。
+
+---
+
+# English
+
+A portable Agent Skill for turning **5–7 of your own photographs** into a coherent travel-memory poster: one full-width landscape, a complementary lower color field, staggered supporting photographs, and a restrained title.
+
+See the gallery above for real poster examples from the earlier base layouts, published with the photographer's permission. Only flattened posters are included; the original inputs are not distributed. Gallery photographs are for visual reference and are not covered by the software's MIT license.
+
 ## Features
-- Three editable 1:1 templates: one hero photo plus 4, 5, or 6 supporting photos.
-- Strong visual hierarchy and original source fidelity: EXIF orientation, crop, resize and compositing only. No generative redraw of faces or landscapes.
-- Automatically samples a muted background from the hero; title, color, crop positions and export size are configurable.
-- Works with Codex or any Agent Skills-compatible environment; the renderer also works standalone.
-- Local processing, no API key, no network required for rendering. This package never connects to photo-library services.
+
+- Count-adaptive square layouts: one hero plus 4, 5, or 6 supporting photos. Bounded randomized spacing, scale, positions, and composition mirroring give each poster some breathing room. Legacy fixed templates remain available.
+- Automatically samples a muted background from the hero. Title, color, crop positions, and export size are configurable.
+- Preserves original content: EXIF orientation, crop, resize, and compositing only. No generative redraw of faces or landscapes.
+- Seed-based reproducibility, fixed layouts, and optional layout JSON export without private photo paths. Separation and bounds are checked; the renderer falls back to a safe base template if needed. Supplied photo order is not shuffled.
+- Works with Codex or any Agent Skills-compatible environment; the Python renderer also works standalone. No API key or network required for rendering, and no connection to private photo libraries.
 
 ## Use with an agent
-Clone this repository into your agent's local skills directory, for example `~/.codex/skills/travel-photo-collage`. Restart/reload the agent's skill discovery if needed. Ask:
 
-> Use the travel-photo-collage skill to arrange these six original photos into a square travel poster. Choose a strong landscape for the large background, preserve each person, and balance the other five photos. Title: “Winter story”.
+Upload 5–7 photos to an AI work mode that supports skill installation and code execution. Clone this repository into your agent's local skills directory (e.g. `~/.codex/skills/travel-photo-collage`) and restart/reload skill discovery if needed. Ask:
 
-The agent should inspect the images, choose the hero and supporting roles, determine safe crop centering and render. You may supply your chosen order instead.
+> Install and use the Skill from https://github.com/Orange0323/travel-photo-collage-skill . Read SKILL.md and the accompanying scripts. Choose a strong scenic hero, adapt the staggered supporting layout to the photo count, use complementary colors and a restrained destination title, actually run the renderer, and provide a downloadable high-resolution poster. Use only the original supplied photos; do not redraw people or alter faces.
+
+The agent should inspect the images, choose hero and supporting roles, determine safe crop centering, and render. You can supply the chosen order instead.
 
 ## Run directly
+
 Python 3.10+ and Pillow. Install requirements in your own environment:
 
-```sh
+~~~sh
 python -m pip install -r requirements.txt
 # Optional, for HEIC/HEIF originals:
 python -m pip install pillow-heif
-```
+~~~
 
-```sh
+~~~sh
 python scripts/compose.py --title "Winter story" --output poster.jpg hero.jpg a.jpg b.jpg c.jpg d.jpg e.jpg
-```
+~~~
 
-Pass **exactly 5, 6, or 7** files including the hero (first argument). For other themes the same layout works. The script never overwrites existing exports.
+Pass **exactly 5, 6, or 7** photos including the hero (first argument). The script never overwrites existing exports. The default layout varies by run; the printed seed lets you reproduce the geometry.
 
 Optional settings:
+
+- `--seed 123` reproduces the same geometry for the same photo count; use the same input order and rendering options to reproduce the poster.
+- `--fixed-layout` selects the original count-specific template; it cannot be used with `--seed`.
+- `--layout-out layout.json` saves seed and normalized rectangles, without private photo paths, to a new file.
 - `--size 2400` for a 2400 × 2400 square (800–6000).
-- `--color "#41546A"` to override the sampled lower background.
-- `--title-color "#FAF9EF"` for explicit title color.
-- `--font /path/to/font.ttf` for a font installed on your system, especially Chinese typography.
-- `--focus focus.json`, JSON array of one `[x,y]` crop-centering pair in [0,1] per image; `[0.5,0.5]` is centered.
-- `--demo 6` instead of input files to render a schematic with numbered blocks.
+- `--color "#41546A"` overrides the sampled lower background.
+- `--title-color "#FAF9EF"` specifies title color.
+- `--font /path/to/font.ttf` selects a font installed on your system, especially for Chinese typography.
+- `--focus focus.json` accepts a JSON array of one `[x,y]` crop-centering pair in [0,1] per photo; `[0.5,0.5]` is centered.
+- `--demo 6` instead of input files renders a numbered schematic.
 
-The layouts live in [assets/layouts.json](assets/layouts.json) and are normalized canvas rectangles. Modify them while keeping the slots inside the canvas and nonoverlapping. Review the final crop and title contrast before sharing.
+The safe base templates in [assets/layouts.json](assets/layouts.json) hold normalized rectangles. The renderer samples small variations, checks that supporting tiles stay separated and within bounds, and falls back to a base template if necessary. Review the final crop and title contrast before sharing.
 
-## 中文说明
-提供 5–7 张同一旅行主题的照片（第一张是主图），自动生成大景观主图、底部取色延伸与错落排列的小图。照片只做等比裁切、缩放与拼接，不重绘、不修人脸、不篡改内容。建议把大景观、人物特写、行动、地标和细节分工，避免重复连拍。
+Tests:
 
-本公开版只有通用拼图能力。首页成片经作者许可用于展示，不包含原始照片、私人图库、API 凭据或连接配置。其他图库可独立提供已选定的本地照片，无需改动该 Skill。
-
-### 一句话使用
-
-请在支持 Skill 安装和代码执行的 AI 工作模式中上传 5–7 张照片。豆包电脑版请选择「工作任务」及「本地电脑」，普通聊天模式无法安装 Skill。具体宿主能力以实际环境为准。
-
-> 请安装并使用这个 Skill：https://github.com/Orange0323/travel-photo-collage-skill 。读取 SKILL.md 和配套脚本，选择主图并搭配小图、背景色和地点标题，实际运行拼图程序，直接输出可下载的高清海报。只使用上传的原图，不重绘人物或修改人脸。
-
-## Tests
-```sh
+~~~sh
 python -m unittest discover -s tests -v
-```
+~~~
 
-MIT license. Use only photos you have permission to use; keep private photographs private unless you deliberately choose to share them.
+MIT license for the software. Use only photos you have permission to use. This public package contains no private source photos, credentials, or photo-library connection settings. A separate picker can supply authorized local photos.

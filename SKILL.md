@@ -3,14 +3,28 @@ name: travel-photo-collage
 description: Turn 5–7 supplied photographs into a travel-memory poster with a large full-width scenic hero, a color-matched bottom field, staggered smaller original photos, and a minimal title. Use for expedition/travel scrapbook collages; does not search private libraries.
 ---
 
+# 旅行记忆拼贴
+
+只使用用户授权提供的照片原图，不以生成式 AI 重绘场景或人物；无需连接私人图库。保留人物、天气、场景及原色，仅允许 EXIF 方向校正、缩放及合理裁切。绝不修改原文件。
+
+1. 明确目的地及标题（未知则省略），浏览联系表，选择一张具有层次、完整景观、标题安全空间的主图，优先使用横向照片；除非有意为之，避免大片无内容天空。其余 4–6 张照片分配不同角色：远景、行动、人物、地标、合照、细节或情绪瞬间。避免同质连拍。已有用户指定顺序时尊重它。
+2. 读取 `assets/layouts.json`。构图为正方形，主图占上方约 73–76%，底部从主图下区域取低饱和背景色，小图跨越上下区域并错落排列。无粗边框、阴影、贴纸、冗杂文字。根据 5/6/7 张输入选择基础拓扑；渲染器默认在边界及间距约束下随机调整小图留白、比例、位置和整体镜像。保留呼吸感，避免随意重叠，不任意打乱用户确认的照片顺序。
+3. 主图作为输入第一张，小图按基础模板角色排列；随机版式可能整体镜像，可通过导出的布局确认最终槽位。按需调整裁切中心或重分配槽位，保留重要的人脸、手、路标、山峰。标题使用克制的衬线或手写风格中文字体，确保清晰可读；不捏造地名及日期。
+4. 执行：`python scripts/compose.py --title "山野日记" --output poster.png hero.jpg photo2.jpg photo3.jpg photo4.jpg photo5.jpg`。用 `--focus focus.json` 提供各图的 [x,y] 裁切中心(0..1)，`--seed 123` 固定随机版式，`--fixed-layout` 恢复原固定模板（不能与 seed 同用），`--layout-out layout.json` 保存种子及归一化几何。可选 `--color "#627337"`、`--title-color "#FAF9EF"`、`--font /path/to/font.ttc`、`--size 2400`。Python 3.10+ / Pillow；可选 pillow-heif 支持 HEIC/HEIF。若格式无法解码，使用明确说明的高清预览或本地转换，不能覆盖原图。使用 `--demo 5|6|7` 可生成不含照片的版式示意。
+5. 检查全分辨率成片，包括人脸及身体裁切、地点标题及对比度、配色与节奏、边界与小图间距。如需修改小图裁切或角色，用相同 seed 复现几何；如需换一种布局，换 seed。交付高清 PNG 或 JPEG，需要时附不含私人路径的版式和输入顺序清单。保持原始照片不变。
+
+其他 Skill 可提供已确认的选图清单；只读取其中明确授权的照片，不自动搜索私人图库或公开成片。
+
+---
+
 # Travel Photo Collage
 
 Use the input photographs themselves, not AI-generated restaging. A user can supply files directly without Immich. Preserve faces, weather, scenes and original colors; only EXIF orientation, resizing, and approved cropping are applied. Never modify inputs.
 
 1. Determine destination/title (omit if unknown), choose one strong scenic hero with title-safe upper space, meaningful foreground/depth and an engaging landscape; prefer original horizontal cover photos and avoid huge featureless skies unless intentional, assign 4–6 supporting roles from wide scene, action, portrait, landmark, group, detail/emotional moment. Avoid near-duplicates; let users choose roles if they already specified them.
-2. Read `assets/layouts.json`. The design is a square poster with the hero occupying roughly upper 73–76%, the lower section filled with a muted color sampled from the hero's lower region, and asymmetric rectangular photos bridging the boundary. No thick frames, shadows, decorative stickers, text clutter or AI redraw. Select the appropriate 5/6/7 template; reflect or adjust only when needed to protect subjects.
-3. Inspect a contact sheet, pick hero first, arrange supporting photos in template order (left to right, tall before lower/stacked when applicable). For each crop adjust centering or reassign slot so important faces/hands/summit signs remain in frame. Use a restrained serif or handwritten-like CJK title; keep readable contrast. Do not invent dates or destination names.
-4. Render via `python scripts/compose.py --title "山野日记" --output poster.png hero.jpg photo2.jpg photo3.jpg photo4.jpg photo5.jpg`. Add `--focus focus.json` with array of [x,y] centering values (0..1), one per source. Optional `--color "#627337"`, `--title-color "#FAF9EF"`, `--font /path/to/font.ttc`, `--size 2400`. Use Python 3 and Pillow; optional pillow-heif supports HEIC/HEIF originals. If a format cannot be decoded, use an explicitly labeled high-resolution preview or convert locally without overwriting the original. To view structure without photos, pass `--demo 5|6|7` (schematic only).
-5. Review output at full resolution, including title contrast, body/face crops, color coherence, rectangle spacing, no unintended overlaps or out-of-bounds, appropriate aspect ratio. Re-render after changing focus/role or layout. Deliver PNG and, when requested, source layout plus ordered input manifest without private paths. Keep originals unchanged.
+2. Read `assets/layouts.json`. The design is a square poster with the hero occupying roughly upper 73–76%, the lower section filled with a muted color sampled from the hero's lower region, and asymmetric rectangular photos bridging the boundary. No thick frames, shadows, decorative stickers, text clutter or AI redraw. Choose the 5/6/7 base topology; the renderer generates a bounded random variation by default. Preserve breathing room, review the crop, and use a chosen seed for revisions. Avoid arbitrary image overlap or shuffling a user-confirmed order.
+3. Inspect a contact sheet, pick hero first, arrange supporting photos in base-template order (the randomized layout may mirror the whole composition; use the saved layout to inspect final slot order). For each crop adjust centering or reassign slot so important faces/hands/summit signs remain in frame. Use a restrained serif or handwritten-like CJK title; keep readable contrast. Do not invent dates or destination names.
+4. Render via `python scripts/compose.py --title "山野日记" --output poster.png hero.jpg photo2.jpg photo3.jpg photo4.jpg photo5.jpg`. Add `--focus focus.json` with array of [x,y] centering values (0..1), one per source. Use `--seed 123` for reproducible revisions, or `--fixed-layout` for the original template; save seed and normalized geometry with `--layout-out layout.json`. Optional `--color "#627337"`, `--title-color "#FAF9EF"`, `--font /path/to/font.ttc`, `--size 2400`. Use Python 3.10+ and Pillow; optional pillow-heif supports HEIC/HEIF originals. If a format cannot be decoded, use an explicitly labeled high-resolution preview or convert locally without overwriting the original. To view structure without photos, pass `--demo 5|6|7` (schematic only).
+5. Review output at full resolution, including title contrast, body/face crops, color coherence, rectangle spacing, no unintended overlaps or out-of-bounds, appropriate aspect ratio. Re-render with the same seed after changing focus/role, or a different seed to try a new layout. Deliver PNG or JPEG and, when requested, source layout plus ordered input manifest without private paths. Keep originals unchanged.
 
 If another skill supplies a selected photo manifest, use only confirmed files. Do not automatically search a user's photo collection or publish the output.

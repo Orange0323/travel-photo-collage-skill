@@ -1,4 +1,4 @@
-import argparse, json, os
+import argparse, json, os, random, secrets, sys
 from pathlib import Path
 from PIL import Image, ImageOps, ImageDraw, ImageFont, ImageColor, ImageStat
 
@@ -10,6 +10,48 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parents[1]
 LAYOUTS = json.loads((ROOT / "assets/layouts.json").read_text(encoding="utf-8"))
+
+def generate_layout(count, seed=None, fixed=False):
+    """Return normalized rectangles. Supporting-photo order is never shuffled."""
+    if count not in (5, 6, 7):
+        raise ValueError("Expected 5, 6, or 7 photos including hero")
+    base = LAYOUTS[str(count)]
+    if fixed:
+        return {"hero": list(base["hero"]), "tiles": [list(r) for r in base["tiles"]],
+                "seed": None, "fixed": True, "fallback": False}
+
+    if seed is None:
+        seed = secrets.randbits(64)
+    rng = random.Random(seed)
+    mirror = rng.random() < 0.5
+    base_tiles = [[1-c,b,1-a,d] if mirror else [a,b,c,d] for a,b,c,d in base["tiles"]]
+    hero = [0, 0, 1, base["hero"][3] + rng.uniform(-.025, .02)]
+
+    def valid(tiles):
+        for i, (a,b,c,d) in enumerate(tiles):
+            if not (.017 <= a < c <= .983 and .55 <= b < d <= .993):
+                return False
+            for e,f,g,h in tiles[i+1:]:
+                # A positive separation on at least one axis means no overlap.
+                if max(e-c, a-g, f-d, b-h) < .010:
+                    return False
+        return any(b < hero[3]-.03 and d > hero[3]+.04 for a,b,c,d in tiles)
+
+    for _ in range(100):
+        tiles = []
+        for a,b,c,d in base_tiles:
+            x = (a+c)/2 + rng.uniform(-.018, .018)
+            y = (b+d)/2 + rng.uniform(-.027, .027)
+            w = (c-a) * rng.uniform(.92, 1.04)
+            h = (d-b) * rng.uniform(.92, 1.04)
+            tiles.append([x-w/2, y-h/2, x+w/2, y+h/2])
+        if valid(tiles):
+            return {"hero": hero, "tiles": tiles, "seed": seed,
+                    "fixed": False, "fallback": False}
+    # A known safe original template is preferable to a forced invalid layout.
+    return {"hero": list(base["hero"]), "tiles": [list(r) for r in base["tiles"]],
+            "seed": seed, "fixed": False, "fallback": True}
+
 
 def coords(r,n): return tuple(round(x*n) for x in r)
 def box_size(r): return (r[2]-r[0],r[3]-r[1])
@@ -39,14 +81,15 @@ def palette(hero):
     return tuple(max(22,min(223,round(v*.91+12))) for v in rgb)
 def luminance(rgb):
     return sum(k*v for k,v in zip((.2126,.7152,.0722),rgb))
-def render(images,title,n,output,focus=None,color=None,font_path=None,demo=False,title_color=None):
+def render(images,title,n,output,focus=None,color=None,font_path=None,demo=False,title_color=None,
+           seed=None,fixed_layout=False,layout_out=None):
     count=len(images)
     if count not in (5,6,7): raise ValueError("Expected 5, 6, or 7 photos including hero")
     if not 800<=n<=6000: raise ValueError("Size must be 800..6000")
     if focus is None: focus=[[.5,.5]]*count
     if len(focus)!=count or any(len(p)!=2 or any(not isinstance(v,(int,float)) or not 0<=v<=1 for v in p) for p in focus):
         raise ValueError("Focus requires one [x,y] pair within [0,1] per image")
-    layout=LAYOUTS[str(count)]
+    layout=generate_layout(count,seed,fixed_layout)
     hero_box=coords(layout["hero"],n)
     hero=fit(images[0],hero_box,focus[0])
     bg=ImageColor.getrgb(color) if color else palette(hero)
@@ -75,12 +118,21 @@ def render(images,title,n,output,focus=None,color=None,font_path=None,demo=False
             draw.rectangle(r,outline=(250,250,247),width=max(1,n//500))
             draw.text(((r[0]+r[2])/2,(r[1]+r[3])/2),f"{i:02d}",font=font(max(16,n//45),font_path),fill=(252,250,247),anchor="mm")
         draw.text((n*.5,n*.37),"01 HERO / LANDSCAPE",font=font(max(20,n//33),font_path),fill=(248,248,242),anchor="mm")
+    if out.suffix.lower() not in (".jpg",".jpeg",".png"):
+        raise ValueError("Output extension must be .png or .jpg")
+    plan = Path(layout_out) if layout_out else None
+    if plan is not None:
+        if plan.resolve() == out.resolve() or plan.exists():
+            raise FileExistsError("Layout output must be a new, separate file")
+        plan.parent.mkdir(parents=True, exist_ok=True)
     out.parent.mkdir(parents=True,exist_ok=True)
     # Never overwrite an input or existing export.
     with out.open("xb") as f:
         if out.suffix.lower() in (".jpg",".jpeg"): canvas.save(f,format="JPEG",quality=95,subsampling=0)
         elif out.suffix.lower()==".png": canvas.save(f,format="PNG")
-        else: raise ValueError("Output extension must be .png or .jpg")
+    if plan is not None:
+        with plan.open("x", encoding="utf-8") as f:
+            json.dump(layout,f,indent=2)
     return out
 
 def demo_images(count):
@@ -98,11 +150,23 @@ def main():
     p.add_argument("--color")
     p.add_argument("--title-color")
     p.add_argument("--demo",type=int,choices=[5,6,7])
+    layout_mode=p.add_mutually_exclusive_group()
+    layout_mode.add_argument("--seed",type=int,help="Reproduce a randomized layout")
+    layout_mode.add_argument("--fixed-layout",action="store_true",help="Use the legacy template")
+    p.add_argument("--layout-out",help="Save seed and rectangles as a new JSON file (no photo paths)")
     a=p.parse_args()
     if a.demo and a.photos: p.error("Demo does not accept photos")
     if Path(a.output).suffix.lower() not in (".png",".jpg",".jpeg"): p.error("Use .png or .jpg")
     if Path(a.output).resolve() in [Path(x).resolve() for x in a.photos]: p.error("Cannot overwrite inputs")
+    if a.layout_out:
+        plan=Path(a.layout_out).resolve()
+        if plan == Path(a.output).resolve() or plan in [Path(x).resolve() for x in a.photos]:
+            p.error("Layout output must be separate from inputs and image output")
     images=demo_images(a.demo) if a.demo else [load_photo(x) for x in a.photos]
     focus=json.loads(Path(a.focus).read_text(encoding="utf-8")) if a.focus else None
-    print(render(images,a.title,a.size,a.output,focus,a.color,a.font,bool(a.demo),a.title_color))
+    seed=None if a.fixed_layout else (a.seed if a.seed is not None else secrets.randbits(64))
+    print(render(images,a.title,a.size,a.output,focus,a.color,a.font,bool(a.demo),a.title_color,
+                 seed,a.fixed_layout,a.layout_out))
+    if seed is not None:
+        print(f"Layout seed: {seed}",file=sys.stderr)
 if __name__=="__main__": main()
