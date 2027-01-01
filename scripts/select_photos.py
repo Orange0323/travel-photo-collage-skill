@@ -17,6 +17,9 @@ def validate(manifest):
     if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
         raise ValueError("Expected manifest schema_version 1")
     source = manifest.get("source")
+    subject_mode = manifest.get("subject_mode", "general")
+    if subject_mode not in {"general", "specified"}:
+        raise ValueError("subject_mode must be general or specified")
     if source not in {"uploads", "album"}:
         raise ValueError("Source must be uploads or album")
     if source == "album":
@@ -53,7 +56,7 @@ def validate(manifest):
                     or not 0 <= score <= 1):
                 raise ValueError("Host-assessed theme_score must be in [0,1]")
         for key in ("favorite", "theme_match", "story_relevant", "contains_person", "person_confirmed",
-                    "person_is_subject", "authorized"):
+                    "person_is_subject", "subject_confirmed", "authorized"):
             if key in p and type(p[key]) is not bool:
                 raise ValueError(f"{key} must be boolean when present")
         if source == "album" and not all(key in p for key in ("contains_person", "person_confirmed")):
@@ -62,6 +65,10 @@ def validate(manifest):
             raise ValueError("Confirmed person requires contains_person")
         if p.get("person_is_subject") and not p.get("contains_person"):
             raise ValueError("Person as subject requires contains_person")
+        if p.get("subject_confirmed") is True and not (
+                p.get("contains_person") is True and p.get("person_confirmed") is True
+                and p.get("person_is_subject", True) is True):
+            raise ValueError("subject_confirmed requires explicit confirmed person as the subject")
         for key in ("duplicate_group", "burst_group", "story_group", "content_sha256"):
             if key in p and (not isinstance(p[key], str) or not p[key].strip()):
                 raise ValueError(f"{key} must be a nonempty string when present")
@@ -72,7 +79,7 @@ def validate(manifest):
     if (not isinstance(min_quality, (int, float)) or isinstance(min_quality, bool)
             or not 0 <= min_quality <= 1):
         raise ValueError("min_quality must be in [0,1]")
-    return source, photos, count, min_quality
+    return source, photos, count, min_quality, subject_mode
 
 
 def repeated(p, chosen):
@@ -86,6 +93,18 @@ def portrait(p):
     # A host/user-confirmed person as the subject, not an inferred identity.
     return (p.get("contains_person") is True and p.get("person_confirmed") is True
             and p.get("person_is_subject", True) is True)
+
+
+def wrong_subject(p, subject_mode):
+    # Only the host/user can attest the specified person's identity, using
+    # explicit confirmation or trusted authorized existing labels. We do not
+    # perform facial or clothing recognition. Background people are not a subject.
+    if subject_mode != "specified":
+        return False
+    if "contains_person" not in p:
+        return True
+    return (p.get("contains_person") is True and p.get("person_is_subject", True)
+            and p.get("subject_confirmed") is not True)
 
 
 def landscape(p):
@@ -125,11 +144,12 @@ def describe(p, reason):
     # Do not emit paths, URLs, captured_at, raw metadata, credentials or identity.
     return {"asset_id": p["asset_id"], "role": p["role"],
             "favorite": bool(p.get("favorite")), "confirmed_person": portrait(p),
+            "confirmed_subject": p.get("subject_confirmed") is True,
             "reason": reason}
 
 
 def select(manifest):
-    source, photos, requested, min_quality = validate(manifest)
+    source, photos, requested, min_quality, subject_mode = validate(manifest)
     warnings = []
     excluded = Counter()
     if source == "uploads":
@@ -142,6 +162,10 @@ def select(manifest):
                                  "No gallery access or silent replacement is attempted."]}
         if any(p.get("authorized") is False for p in photos):
             raise ValueError("An upload is marked unauthorized")
+        if any(wrong_subject(p, subject_mode) for p in photos):
+            return {"status": "needs_confirmation", "selected": [],
+                    "warnings": ["Uploaded set contains an unconfirmed specified subject or other person "
+                                 "as subject. Confirm which photos may be used; no uploads are silently discarded."]}
         hero, hero_reason = choose_hero(photos, warnings)
         if any(p.get("story_relevant") is False for p in photos):
             warnings.append("Some uploaded photos are marked as having no story value; "
@@ -169,6 +193,8 @@ def select(manifest):
             excluded["no_story_value"] += 1
         elif p["quality"] < min_quality:
             excluded["quality_below_threshold"] += 1
+        elif wrong_subject(p, subject_mode):
+            excluded["specified_subject_unconfirmed"] += 1
         elif (p.get("contains_person", False)
                 and p.get("person_is_subject", True)
                 and not p.get("person_confirmed", False)):
@@ -239,7 +265,9 @@ def select(manifest):
                         "inspect them and avoid incidental snapshots.")
     people_count = sum(map(portrait, chosen))
     if people_count == 0:
-        warnings.append("No reliably confirmed person in selected candidates; "
+        warnings.append("No reliably confirmed specified subject in selected candidates; "
+                        "use scenery or ask for user-selected photos." if subject_mode == "specified"
+                        else "No reliably confirmed person in selected candidates; "
                         "do not infer identity or add strangers.")
     elif people_count == 1:
         warnings.append("One confirmed person photo; no suitable diverse second photo selected.")

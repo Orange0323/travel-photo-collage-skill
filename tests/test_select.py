@@ -104,6 +104,53 @@ class TestSelector(unittest.TestCase):
         self.assertTrue(any("retain them" in w for w in r["warnings"]))
         self.assertTrue(any("no assessed theme score" in w for w in r["warnings"]))
 
+    def test_specified_subject_requires_explicit_attestation(self):
+        data = [
+            candidate("hero", "landscape", theme_score=.9),
+            candidate("known-target", "portrait", True, contains_person=True,
+                      person_confirmed=True, subject_confirmed=True, story_group="a"),
+            candidate("known-other", "portrait", True, contains_person=True,
+                      person_confirmed=True, subject_confirmed=False, story_group="b"),
+            candidate("unknown-lookalike", "activity", True, contains_person=True,
+                      person_confirmed=True, story_group="c"),
+            candidate("background-pedestrian", "landscape", True, contains_person=True,
+                      person_is_subject=False, person_confirmed=False),
+            candidate("road", "activity", True),
+            candidate("tree", "detail", True),
+            candidate("building", "landmark", True),
+            candidate("lake", "landscape", False),
+        ]
+        result = select(album(data, subject_mode="specified", count=6))
+        self.assertEqual(result["status"], "ready")
+        ids = [p["asset_id"] for p in result["selected"]]
+        self.assertIn("known-target", ids)
+        self.assertNotIn("known-other", ids)
+        self.assertNotIn("unknown-lookalike", ids)
+        self.assertEqual(result["excluded_counts"]["specified_subject_unconfirmed"], 2)
+        self.assertEqual(sum(p["confirmed_subject"] for p in result["selected"]),1)
+        # Without target pictures, choose only scenery/background, not a stand-in.
+        safe = [x for x in data if x["asset_id"] != "known-target"]
+        r = select(album(safe, subject_mode="specified", count=6))
+        self.assertEqual(r["status"], "ready")
+        refs = [p["asset_id"] for p in r["selected"]]
+        self.assertIn("background-pedestrian",refs)
+        self.assertFalse(any(p["confirmed_person"] for p in r["selected"]))
+        self.assertTrue(any("No reliably confirmed specified subject" in w for w in r["warnings"]))
+
+    def test_subject_restricted_uploads_ask_instead_of_dropping(self):
+        photos = [candidate(str(i)) for i in range(4)]
+        photos.append(candidate("user-supplied-person","portrait",contains_person=True,
+                                person_confirmed=True))
+        m=dict(schema_version=1,source="uploads",photos=photos)
+        self.assertEqual(select(m)["status"],"ready")
+        m["subject_mode"]="specified"
+        self.assertEqual(select(m)["status"],"needs_confirmation")
+        photos[-1]["subject_confirmed"]=True
+        self.assertEqual(select(m)["status"],"ready")
+        photos[-1]["person_confirmed"]=False
+        with self.assertRaises(ValueError):
+            select(m)
+
     def test_no_authorization_or_topic(self):
         photos = [candidate(str(i)) for i in range(7)]
         for kw in (dict(authorization=None), dict(authorization={"granted":False,"scope":"none"}),
