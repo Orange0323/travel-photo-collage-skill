@@ -24,6 +24,8 @@ description: Turn 5–7 uploaded photographs or photos selected from an explicit
 4. 执行：`python scripts/compose.py --title "山野日记" --output poster.png hero.jpg photo2.jpg photo3.jpg photo4.jpg photo5.jpg`。用 `--focus focus.json` 提供各图的 [x,y] 裁切中心(0..1)，`--seed 123` 固定随机版式，`--fixed-layout` 恢复原固定模板（不能与 seed 同用），`--layout-out layout.json` 保存种子及归一化几何。可选 `--color "#627337"`、`--title-color "#FAF9EF"`、`--font /path/to/font.ttc`、`--size 2400`。Python 3.10+ / Pillow；可选 pillow-heif 支持 HEIC/HEIF。若格式无法解码，使用明确说明的高清预览或本地转换，不能覆盖原图。使用 `--demo 5|6|7` 可生成不含照片的版式示意。
 5. 检查全分辨率成片，包括人脸及身体裁切、地点标题及对比度、配色与节奏、边界与小图间距。如需修改小图裁切或角色，用相同 seed 复现几何；如需换一种布局，换 seed。交付高清 PNG 或 JPEG，需要时附不含私人路径的版式和输入顺序清单。保持原始照片不变。
 
+高返工的新设计或批量交付遵循 [交付与局部修订规范](docs/delivery-workflow.md)：先小样与关键设计取舍、确认后锁定版本；局部换图仅影响指定槽位，校验原片和非影响区域。已有明确确认的常规任务不重复审批。
+
 其他 Skill 可提供已确认的选图清单；只读取明确授权的照片，不自动连接私人图库或公开成片。
 
 ---
@@ -49,3 +51,5 @@ Use original uploaded or explicitly authorized photographs, not AI-generated res
 If another skill supplies a selected photo manifest, use only confirmed files. Do not automatically connect to a private gallery or publish the output.
 
 **Acceptance guard:** For specified-subject collages, require 1–2 explicitly confirmed subject photos alongside a wide environmental hero. If missing, show the user numbered candidate photos and treat scenery-only output as provisional; only an explicit user scenery-only choice permits `landscape_only=true`. Background pedestrians do not count. If the user specifies solo photos only, set single_subject_only=true and require subject_is_single=true based on visual composition plus trusted subject attestation; exclude groups and other subjects. Preserve user-uploaded sets, asking about conflicts instead of silently discarding them.
+
+For new or costly batch designs, follow the [delivery and revision workflow](docs/delivery-workflow.md): preview significant choices, lock the confirmed configuration, and preserve unaffected slots and source files during localized revisions. Do not ask for repetitive approval of routine confirmed steps.
